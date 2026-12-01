@@ -4,8 +4,13 @@
    non-extractable key → the service worker can now decrypt the app. On devices that already have the
    data key (entered once in the app before), no passphrase is asked. */
 (function(){
-  const E2E_LS = "e2e_key_v1";
-  const E2E_SALT_HEX = "6865616c74682d617070737c6532657c76317c37663363396131652d326236342d346430652d396335352d613831663065366232643437";
+  // A second-profile folder sets window.VAULT_CFG in its loader (own storage name, salt, key slot and
+  // wrapped key); without it everything below is exactly the main apps' setup.
+  const CFG = window.VAULT_CFG || {};
+  const E2E_LS = CFG.ls || "e2e_key_v1";
+  const IDB_KEY = CFG.idbKey || "bundle";
+  const WRAP_FILE = CFG.wrap || "keywrap.json";
+  const E2E_SALT_HEX = CFG.saltHex || "6865616c74682d617070737c6532657c76317c37663363396131652d326236342d346430652d396335352d613831663065366232643437";
   const E2E_ITER = 600000;
   const WRAP_AAD = "vault-keywrap-v1";
   const ROOT = new URL("../", location.href);
@@ -23,8 +28,8 @@
       r.onsuccess = ()=>{ const st = r.result.transaction("k", mode).objectStore("k"); const q = fn(st); q.onsuccess=()=>res(q.result); q.onerror=()=>rej(q.error); };
     });
   }
-  const getBundleKey = ()=> idb("readonly", st=>st.get("bundle")).catch(()=>null);
-  const putBundleKey = (k)=> idb("readwrite", st=>st.put(k, "bundle"));
+  const getBundleKey = ()=> idb("readonly", st=>st.get(IDB_KEY)).catch(()=>null);
+  const putBundleKey = (k)=> idb("readwrite", st=>st.put(k, IDB_KEY));
 
   async function derive(pass){
     const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pass.normalize("NFC")), "PBKDF2", false, ["deriveBits"]);
@@ -32,7 +37,7 @@
     return b64e(new Uint8Array(bits));
   }
   async function unwrap(rawDataKey){
-    const w = await (await fetch(new URL("keywrap.json", ROOT), { cache:"no-cache" })).json();
+    const w = await (await fetch(new URL(WRAP_FILE, ROOT), { cache:"no-cache" })).json();
     const dk = await crypto.subtle.importKey("raw", b64d(rawDataKey), { name:"AES-GCM" }, false, ["decrypt"]);
     const kb = await crypto.subtle.decrypt({ name:"AES-GCM", iv:b64d(w.iv), additionalData:new TextEncoder().encode(WRAP_AAD) }, dk, b64d(w.ct));
     const pk = await crypto.subtle.importKey("pkcs8", new Uint8Array(kb), { name:"RSA-OAEP", hash:"SHA-256" }, false, ["decrypt"]);   // non-extractable

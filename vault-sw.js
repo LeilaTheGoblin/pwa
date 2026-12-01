@@ -15,7 +15,7 @@ function idbGetKey(){
     r.onerror = ()=> res(null);
     r.onsuccess = ()=>{
       try{
-        const tx = r.result.transaction("k", "readonly").objectStore("k").get("bundle");
+        const tx = r.result.transaction("k", "readonly").objectStore("k").get(self.VAULT_KEY_ID || "bundle");   // a second-profile folder's sw.js sets its own slot
         tx.onsuccess = ()=> res(tx.result || null); tx.onerror = ()=> res(null);
       }catch(e){ res(null); }
     };
