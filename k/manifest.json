@@ -1,14 +1,14 @@
 {
- "name": "אימונים",
- "short_name": "אימונים",
+ "name": "Training Board",
+ "short_name": "Training",
  "start_url": "./",
  "scope": "./",
  "display": "standalone",
  "orientation": "portrait",
  "background_color": "#FBF8F8",
  "theme_color": "#7A1F2E",
- "lang": "he",
- "dir": "rtl",
+ "lang": "en",
+ "dir": "ltr",
  "icons": [
   {
    "src": "icon-192.png",

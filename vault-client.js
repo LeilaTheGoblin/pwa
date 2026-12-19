@@ -16,6 +16,7 @@
   const ROOT = new URL("../", location.href);
   const FORCE_INLINE = location.hash === "#inline";   // test / escape hatch: skip the service worker
   const $ = (id)=>document.getElementById(id);
+  const EN = document.documentElement.lang === "en", T = (en, he)=> EN ? en : he;   // the page speaks one language
   const b64d = (s)=>{ const b=atob(s), u=new Uint8Array(b.length); for(let i=0;i<b.length;i++) u[i]=b.charCodeAt(i); return u; };
   const b64e = (u8)=>{ let s=""; for(let i=0;i<u8.length;i+=0x8000) s+=String.fromCharCode.apply(null,u8.subarray(i,i+0x8000)); return btoa(s); };
   const msg = (t, err)=>{ const m=$("v-msg"); if(m){ m.textContent=t; m.style.color = err ? "#B42318" : "#85747A"; } };
@@ -45,7 +46,7 @@
     return pk;
   }
   async function swReady(){
-    if(!("serviceWorker" in navigator)) throw new Error("הדפדפן לא תומך ב-Service Worker");
+    if(!("serviceWorker" in navigator)) throw new Error(T("This browser has no Service Worker","הדפדפן לא תומך ב-Service Worker"));
     await navigator.serviceWorker.register("./sw.js");
     const reg = await navigator.serviceWorker.ready;
     if(!navigator.serviceWorker.controller){
@@ -102,7 +103,7 @@
       if(!key) throw new Error("no-key");
       await inlineBoot(key);
     }catch(e){
-      showForm("לא ניתן היה לפתוח כרגע (" + why + " / " + (e && e.message || e) + "). צלם את ההודעה ושלח.");
+      { const d = " (" + why + " / " + (e && e.message || e) + "). "; showForm(T("Could not open right now","לא ניתן היה לפתוח כרגע") + d + T("Take a screenshot and send it.","צלם את ההודעה ושלח.")); }
     }
   }
   function showForm(note){
@@ -112,17 +113,17 @@
   }
   async function submit(ev){
     if(ev) ev.preventDefault();
-    const p = $("v-pass").value; if(!p){ msg("הזן סיסמה.", true); return; }
-    $("v-go").disabled = true; msg("פותח…");
+    const p = $("v-pass").value; if(!p){ msg(T("Enter the password.","הזן סיסמה."), true); return; }
+    $("v-go").disabled = true; msg(T("Opening...","פותח…"));
     try{
       const raw = await derive(p);
       let kb;
-      try{ kb = await unwrap(raw); }catch(e){ $("v-go").disabled=false; msg("סיסמה שגויה.", true); return; }
+      try{ kb = await unwrap(raw); }catch(e){ $("v-go").disabled=false; msg(T("Wrong password.","סיסמה שגויה."), true); return; }
       localStorage.setItem(E2E_LS, raw);
       await putBundleKey(kb);
       if(!FORCE_INLINE){ try{ await swReady(); }catch(e){} }
       go();
-    }catch(e){ $("v-go").disabled=false; msg("שגיאה: "+(e && e.message || e), true); }
+    }catch(e){ $("v-go").disabled=false; msg(T("Error: ","שגיאה: ")+(e && e.message || e), true); }
   }
   // Retire the old, unencrypted app copies this origin may still hold (old service workers + their caches).
   async function retireLegacy(){
@@ -146,7 +147,7 @@
         try{ await putBundleKey(await unwrap(raw)); go(); return; }catch(e){ /* stale key → ask */ }
       }
       showForm();
-    }catch(e){ showForm("שגיאה: "+(e && e.message || e)); }
+    }catch(e){ showForm(T("Error: ","שגיאה: ")+(e && e.message || e)); }
   }
   document.readyState === "loading" ? document.addEventListener("DOMContentLoaded", start) : start();
 })();
