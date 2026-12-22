@@ -10,6 +10,7 @@ const MAGIC = [86, 76, 84, 50];                                      // "VLT2"
 
 function idbGetKey(){
   return new Promise((res)=>{
+    setTimeout(()=>res(null), 4000);                                 // a database that never answers must not hold the app back
     const r = indexedDB.open("vault", 1);
     r.onupgradeneeded = ()=> r.result.createObjectStore("k");
     r.onerror = ()=> res(null);
@@ -24,22 +25,31 @@ function idbGetKey(){
 const TYPES = { html:"text/html; charset=utf-8", json:"application/json; charset=utf-8", md:"text/markdown; charset=utf-8",
                 js:"application/javascript; charset=utf-8", css:"text/css; charset=utf-8", txt:"text/plain; charset=utf-8" };
 
-async function fetchCipher(encUrl){
+// The network first, so a new version shows at once. A page that already has a copy on the device waits for it only
+// a moment: with a weak connection the copy opens, and the download goes on in the background.
+async function fetchCipher(encUrl, keep){
   const cache = await caches.open(CACHE);
-  try{
-    const ctl = new AbortController(); const t = setTimeout(()=>ctl.abort(), 15000);
-    const r = await fetch(encUrl, { cache:"no-cache", signal:ctl.signal }); clearTimeout(t);
-    if(r.ok){ cache.put(encUrl, r.clone()); return r; }
-    if(r.status === 404) return null;
-  }catch(e){}
-  return (await cache.match(encUrl)) || null;
+  const net = (async()=>{
+    const ctl = new AbortController(); const t = setTimeout(()=>ctl.abort(), 20000);
+    try{
+      const r = await fetch(encUrl, { cache:"no-cache", signal:ctl.signal });
+      if(r.ok){ const body = await r.arrayBuffer(); await cache.put(encUrl, new Response(body)); return new Response(body); }
+      return r.status === 404 ? "gone" : null;
+    }catch(e){ return null; } finally{ clearTimeout(t); }
+  })();
+  if(keep) keep(net);
+  const copy = /\.html\.enc$/.test(encUrl) ? (await cache.match(encUrl)) || null : null;
+  let r = copy ? await Promise.race([net, new Promise(ok=>setTimeout(()=>ok("slow"), 2500))]) : await net;
+  if(r === "gone") return null;
+  if(r === "slow" || !r) r = copy || (await cache.match(encUrl)) || null;
+  return r;
 }
-async function serveDecrypted(req, path){
+async function serveDecrypted(req, path, keep){
   const key = await idbGetKey();
   if(!key) return null;
   const rel = path.slice(VAULT_ROOT.length);                       // e.g. t/index.html
   const encUrl = VAULT_ROOT + rel + ".enc";
-  const r = await fetchCipher(encUrl);
+  const r = await fetchCipher(encUrl, keep);
   if(!r) return null;
   const buf = new Uint8Array(await r.arrayBuffer());
   if(MAGIC.some((b,i)=>buf[i]!==b)) return null;
@@ -54,11 +64,28 @@ async function serveDecrypted(req, path){
   }catch(e){ return null; }
 }
 
-self.addEventListener("install", ()=> self.skipWaiting());
+// A new version downloads its page before it takes over, and the copies of the version before stay until then:
+// the app can always open, also right after an update and with no connection.
+const OLD = (k)=> k !== CACHE && k.startsWith(CACHE.split("-v")[0] + "-v");
+async function carryOver(){
+  const cache = await caches.open(CACHE);
+  for(const k of (await caches.keys()).filter(OLD)){
+    const from = await caches.open(k);
+    for(const req of await from.keys()) if(!(await cache.match(req))) await cache.put(req, await from.match(req));
+  }
+}
+self.addEventListener("install", (e)=>{
+  self.skipWaiting();
+  e.waitUntil((async()=>{
+    const url = new URL("./index.html.enc", self.location).pathname;
+    const ctl = new AbortController(); const t = setTimeout(()=>ctl.abort(), 25000);
+    try{ const r = await fetch(url, { cache:"no-cache", signal:ctl.signal }); if(r.ok){ const b = await r.arrayBuffer(); await (await caches.open(CACHE)).put(url, new Response(b)); } }catch(err){} finally{ clearTimeout(t); }
+    try{ await carryOver(); }catch(err){}
+  })());
+});
 self.addEventListener("activate", (e)=>{
   e.waitUntil((async()=>{
-    const keys = await caches.keys();
-    await Promise.all(keys.filter(k=>k!==CACHE && k.startsWith(CACHE.split("-v")[0])).map(k=>caches.delete(k)));
+    try{ await carryOver(); for(const k of (await caches.keys()).filter(OLD)) await caches.delete(k); }catch(err){}
     await self.clients.claim();
   })());
 });
@@ -72,9 +99,9 @@ self.addEventListener("fetch", (e)=>{
   if(path.endsWith("/")) path += "index.html";
   if(PUBLIC_FILES.test(path) || !ENCRYPTED_EXT.test(path) || path.endsWith(".enc")) return;   // icons, shell files, raw ciphertext
   e.respondWith((async()=>{
-    const out = await serveDecrypted(req, path);
+    const out = await serveDecrypted(req, path, (p)=>{ try{ e.waitUntil(p); }catch(err){} });
     if(out) return out;
     // No key yet / not an encrypted file: the public file (for index.html this is the unlock page).
-    try{ return await fetch(req); }catch(err){ return new Response("offline", { status:503 }); }
+    try{ return await Promise.race([fetch(req), new Promise((ok, no)=>setTimeout(()=>no(new Error("slow")), 15000))]); }catch(err){ return new Response("offline", { status:503 }); }
   })());
 });
