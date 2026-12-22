@@ -1,3 +1,3 @@
-const CACHE = "k-vmxyxm51x";
+const CACHE = "k-vmxyxwa13";
 self.VAULT_KEY_ID = "bundle_k";
 importScripts("../vault-sw.js");
