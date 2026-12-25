@@ -1,2 +1,2 @@
-const CACHE = "t-vmy2qnsb6";
+const CACHE = "t-vmy2r07dp";
 importScripts("../vault-sw.js");
